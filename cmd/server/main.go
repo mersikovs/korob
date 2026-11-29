@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -75,6 +76,15 @@ func run(ctx context.Context) error {
 		privateKey = &pk
 	}
 
+	var trustedSubnet *net.IPNet
+	if cnf.TrustedSubnet != nil {
+		_, trustedSubnet, err = net.ParseCIDR(*cnf.TrustedSubnet)
+		if err != nil {
+			return fmt.Errorf("parse trusted subnet: %w", err)
+		}
+
+	}
+
 	storage, err := repository.NewStorage(appCtx, cnf, appLog)
 	if err != nil {
 		return fmt.Errorf("failed to initialize storage: %w", err)
@@ -120,7 +130,7 @@ func run(ctx context.Context) error {
 	}
 
 	service := service.NewMetricService(storage, cacher, appLog)
-	router := router.NewRouter(service, dispatcher, appLog, cnf.Key, privateKey)
+	router := router.NewRouter(service, dispatcher, appLog, cnf.Key, privateKey, trustedSubnet)
 
 	srv := &http.Server{
 		Addr:    cnf.Address,

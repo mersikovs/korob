@@ -80,8 +80,10 @@ func run(ctx context.Context) error {
 		logger,
 	)
 
+	realIP := transport.NewRealIPTransport(compression)
+
 	t := &transport.SigningTransport{
-		Base: compression,
+		Base: realIP,
 	}
 
 	if cnf.Key != nil {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -111,4 +112,12 @@ func getPositiveIntEnv(key, value string) (int, error) {
 		return v, fmt.Errorf("env %s: must be a positive integer, got %d", key, v)
 	}
 	return v, nil
+}
+
+func parseCIDR(s string) (string, error) {
+	_, ipnet, err := net.ParseCIDR(s)
+	if err != nil {
+		return "", err
+	}
+	return ipnet.String(), nil
 }

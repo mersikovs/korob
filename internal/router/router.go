@@ -4,6 +4,7 @@ package router
 
 import (
 	"crypto/hpke"
+	"net"
 
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
@@ -17,12 +18,15 @@ import (
 )
 
 // NewRouter creates and configures a chi.Mux router for the metrics API.
-func NewRouter(service *service.MetricService, dispatcher *audit.Dispatcher, logger logger.Logger, signKey *string, privateKey *hpke.PrivateKey) *chi.Mux {
+func NewRouter(service *service.MetricService, dispatcher *audit.Dispatcher, logger logger.Logger, signKey *string, privateKey *hpke.PrivateKey, tSubnet *net.IPNet) *chi.Mux {
 	r := chi.NewRouter()
 
 	metricHandler := handler.NewMetricHandler(service, dispatcher, logger)
 
 	r.Use(middleware.Logger(logger))
+	if tSubnet != nil {
+		r.Use(middleware.TrustedSubnet(tSubnet))
+	}
 	r.Use(chimiddleware.Compress(5, "application/json", "text/html"))
 
 	if privateKey != nil {
