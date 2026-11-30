@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	grpcclient "github.com/mersikovs/korob.git/internal/agent/grpc_client"
+	"github.com/mersikovs/korob.git/internal/agent/metric_sender"
 	"github.com/mersikovs/korob.git/internal/config"
 	"github.com/mersikovs/korob.git/internal/logger"
 	models "github.com/mersikovs/korob.git/internal/model"
@@ -23,9 +25,10 @@ const NamePollCountField = "PollCount"
 
 // Agent orchestrates the collection, storage, and transmission of metrics.
 type Agent struct {
-	cnf    *config.Config
-	client Sender
-	logger logger.Logger
+	cnf        *config.Config
+	client     metric_sender.MetricSender
+	grpcClient *grpcclient.Client
+	logger     logger.Logger
 
 	lastMetrics    map[string]models.Metrics
 	pollCount      int64
@@ -47,7 +50,7 @@ type Agent struct {
 }
 
 // NewAgent creates a new Agent with the specified configuration
-func NewAgent(cnf *config.Config, transport Sender, logger logger.Logger) *Agent {
+func NewAgent(cnf *config.Config, transport metric_sender.MetricSender, logger logger.Logger) *Agent {
 	return &Agent{
 		cnf:            cnf,
 		client:         transport,
@@ -269,16 +272,17 @@ func (a *Agent) startSenderPool() {
 }
 
 func (a *Agent) sendMetrics(metrics map[string]models.Metrics) {
-
-	if len(metrics) > 0 {
-		updateURL := fmt.Sprintf("http://%s/updates/", a.cnf.Address)
-
-		err := PostMetricsBatch(a.client, updateURL, metrics)
-		if err != nil {
-			fmt.Println("Произошли ошибки при отправке метрик:", err)
-		}
+	if len(metrics) == 0 {
+		return
 	}
 
+	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
+	defer cancel()
+
+	err := a.client.Send(ctx, metrics)
+	if err != nil {
+		a.logger.Info("Произошли ошибки при отправке метрик", "error", err)
+	}
 }
 
 func (a *Agent) scheduleNextSend() {

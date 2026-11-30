@@ -40,7 +40,7 @@ func TestTrustedSubnet(t *testing.T) {
 			})
 
 			handler := TrustedSubnet(tt.subnet)(next)
-			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 			if tt.realIP != "" {
 				req.Header.Set("X-Real-IP", tt.realIP)
 			}

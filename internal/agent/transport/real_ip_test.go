@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"testing"
@@ -18,31 +19,31 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestRealIPTransport(t *testing.T) {
 	tests := []struct {
 		name        string
-		localIP     func() (string, error)
+		localIP     func(context.Context) (string, error)
 		wantHeader  string
 		wantMutated bool
 	}{
 		{
 			name:        "valid ipv4",
-			localIP:     func() (string, error) { return "10.0.0.1", nil },
+			localIP:     func(context.Context) (string, error) { return "10.0.0.1", nil },
 			wantHeader:  "10.0.0.1",
 			wantMutated: false,
 		},
 		{
 			name:        "valid ipv6",
-			localIP:     func() (string, error) { return "2001:db8::1", nil },
+			localIP:     func(context.Context) (string, error) { return "2001:db8::1", nil },
 			wantHeader:  "2001:db8::1",
 			wantMutated: false,
 		},
 		{
 			name:        "localIP returns error — header not set",
-			localIP:     func() (string, error) { return "", errors.New("dial failed") },
+			localIP:     func(context.Context) (string, error) { return "", errors.New("dial failed") },
 			wantHeader:  "",
 			wantMutated: false,
 		},
 		{
 			name:        "localIP returns empty — header not set",
-			localIP:     func() (string, error) { return "", nil },
+			localIP:     func(context.Context) (string, error) { return "", nil },
 			wantHeader:  "",
 			wantMutated: false,
 		},
@@ -62,11 +63,16 @@ func TestRealIPTransport(t *testing.T) {
 				}),
 			}
 
-			req, _ := http.NewRequest(http.MethodGet, "http://example.com", nil)
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com", nil)
 			origHeader := req.Header
 
-			_, err := tr.RoundTrip(req)
+			resp, err := tr.RoundTrip(req)
 			require.NoError(t, err)
+
+			if resp != nil && resp.Body != nil {
+				defer resp.Body.Close()
+			}
+
 			require.NotNil(t, got)
 
 			assert.Equal(t, tt.wantHeader, got.Header.Get("X-Real-IP"))

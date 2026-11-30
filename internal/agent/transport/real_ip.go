@@ -1,15 +1,17 @@
 package transport
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
 )
 
-var localIP = defaultLocalIP
+var localIP = DefaultLocalIP
 
-func defaultLocalIP() (string, error) {
-	conn, err := net.Dial("udp", "8.8.8.8:80")
+func DefaultLocalIP(ctx context.Context) (string, error) {
+	dialer := &net.Dialer{}
+	conn, err := dialer.DialContext(ctx, "udp", "8.8.8.8:80")
 	if err != nil {
 		return "", fmt.Errorf("dial udp: %w", err)
 	}
@@ -36,7 +38,7 @@ func NewRealIPTransport(base http.RoundTripper) *RealIPTransport {
 // RoundTrip set real ip to header
 // Resolve IP per request: under DHCP the host address may change at runtime.
 func (t *RealIPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	ip, err := localIP()
+	ip, err := localIP(req.Context())
 	if err != nil || ip == "" {
 		return t.Base.RoundTrip(req)
 	}

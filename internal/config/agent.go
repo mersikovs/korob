@@ -26,6 +26,8 @@ type Config struct {
 	PollInterval int `json:"poll_interval"`
 	//RateLimit limit on the number of requests
 	RateLimit int `json:"rate_limit"`
+	// Address is the network address to sent on GRPC
+	GRPCAddress *string `json:"grpc_address"`
 }
 
 // EnvSource abstracts environment variable access, allowing for testable
@@ -83,12 +85,14 @@ func AgentParseConfig(fs *flag.FlagSet, args []string, env EnvSource) (*Config, 
 	// Stubs for -c/-config: the values have already been processed by scanConfigFlag.
 	fs.Func("c", "путь к файлу конфигурации", func(string) error { return nil })
 	fs.Func("config", "путь к файлу конфигурации (аналог -c)", func(string) error { return nil })
+	grpcAddress := OptionalSecretFlag(fs, "g", "адрес эндпоинта gRPC-сервера")
 
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
 	applyIfSetPtr(&cnf.Key, signKey.Value)
 	applyIfSetPtr(&cnf.CryptoKey, cryptoKey.Value)
+	applyIfSetPtr(&cnf.GRPCAddress, grpcAddress.Value)
 
 	{
 		addr, err := lookupNonEmptyEnv(env, "ADDRESS")
@@ -136,6 +140,14 @@ func AgentParseConfig(fs *flag.FlagSet, args []string, env EnvSource) (*Config, 
 			return nil, err
 		}
 		cnf.RateLimit = rl
+	}
+
+	{
+		grpcAddr, err := lookupNonEmptyEnv(env, "GRPC_ADDRESS")
+		if err != nil {
+			return nil, err
+		}
+		applyIfSetPtr(&cnf.GRPCAddress, grpcAddr)
 	}
 
 	if cnf.ReportInterval <= 0 {
