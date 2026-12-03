@@ -146,34 +146,28 @@ func TestServerParseConfig(t *testing.T) {
 			wantErr: "env CACHE_TTL_SEC",
 		},
 		{
-			name:    "negative CACHE_TTL_SEC",
-			args:    nil,
-			env:     FakeEnv{"CACHE_TTL_SEC": "-5"},
-			wantErr: "cache TTL must be >= 0",
-		},
-		{
 			name:    "empty ADDRESS env",
 			args:    nil,
 			env:     FakeEnv{"ADDRESS": ""},
-			wantErr: "env ADDRESS is set but empty",
+			wantErr: "ADDRESS: environment variable is set but empty",
 		},
 		{
 			name:    "empty FILE_STORAGE_PATH env",
 			args:    nil,
 			env:     FakeEnv{"FILE_STORAGE_PATH": ""},
-			wantErr: "env FILE_STORAGE_PATH is set but empty",
+			wantErr: "FILE_STORAGE_PATH: environment variable is set but empty",
 		},
 		{
 			name:    "empty AUDIT_FILE env",
 			args:    nil,
 			env:     FakeEnv{"AUDIT_FILE": ""},
-			wantErr: "env AUDIT_FILE is set but empty",
+			wantErr: "AUDIT_FILE: environment variable is set but empty",
 		},
 		{
 			name:    "empty DATABASE_DSN env",
 			args:    nil,
 			env:     FakeEnv{"DATABASE_DSN": ""},
-			wantErr: "env DATABASE_DSN is set but empty",
+			wantErr: "DATABASE_DSN: environment variable is set but empty",
 		},
 		{
 			name:     "invalid JSON",
@@ -285,7 +279,7 @@ func TestServerParseConfig(t *testing.T) {
 			},
 		},
 		{
-			name: "flag crypto key",
+			name: "flag crypto key with restore",
 			args: []string{"--crypto-key", "/tmp/flag.key"},
 			env:  FakeEnv{},
 			want: &config.ServerConfig{
@@ -297,7 +291,7 @@ func TestServerParseConfig(t *testing.T) {
 			},
 		},
 		{
-			name: "env over flag crypto key",
+			name: "env over flag crypto key restore",
 			args: []string{"--crypto-key", "/tmp/flag.key"},
 			env:  FakeEnv{"CRYPTO_KEY": "/tmp/env.key"},
 			want: &config.ServerConfig{
@@ -397,12 +391,6 @@ func TestServerParseConfig(t *testing.T) {
 			},
 		},
 		{
-			name:    "negative STORE_INTERVAL",
-			args:    nil,
-			env:     FakeEnv{"STORE_INTERVAL": "-1"},
-			wantErr: "store interval must be >= 0",
-		},
-		{
 			name:    "negative CACHE_TTL_SEC",
 			args:    nil,
 			env:     FakeEnv{"CACHE_TTL_SEC": "-5"},
@@ -421,17 +409,6 @@ func TestServerParseConfig(t *testing.T) {
 			args:    nil,
 			env:     FakeEnv{"CONFIG": "/nonexistent/config.json"},
 			wantErr: "failed load json config env variable",
-		},
-		{
-			name: "flag crypto key",
-			args: []string{"--crypto-key", "/tmp/flag.key"},
-			env:  FakeEnv{},
-			want: &config.ServerConfig{
-				Address:         "localhost:8080",
-				StoreInterval:   300,
-				FileStoragePath: "store.back",
-				CryptoKey:       new("/tmp/flag.key"),
-			},
 		},
 		{
 			name: "env crypto key",
@@ -467,34 +444,121 @@ func TestServerParseConfig(t *testing.T) {
 			},
 		},
 		{
-			name:    "empty AUDIT_FILE env",
-			args:    nil,
-			env:     FakeEnv{"AUDIT_FILE": ""},
-			wantErr: "env AUDIT_FILE is set but empty",
-		},
-		{
 			name:    "empty KEY env",
 			args:    nil,
 			env:     FakeEnv{"KEY": ""},
-			wantErr: "env KEY is set but empty",
-		},
-		{
-			name:    "empty DATABASE_DSN env",
-			args:    nil,
-			env:     FakeEnv{"DATABASE_DSN": ""},
-			wantErr: "env DATABASE_DSN is set but empty",
+			wantErr: "KEY: environment variable is set but empty",
 		},
 		{
 			name:    "empty CRYPTO_KEY env",
 			args:    nil,
 			env:     FakeEnv{"CRYPTO_KEY": ""},
-			wantErr: "env CRYPTO_KEY is set but empty",
+			wantErr: "CRYPTO_KEY: environment variable is set but empty",
 		},
 		{
 			name:    "empty AUDIT_URL env",
 			args:    nil,
 			env:     FakeEnv{"AUDIT_URL": ""},
-			wantErr: "env AUDIT_URL is set but empty",
+			wantErr: "AUDIT_URL: environment variable is set but empty",
+		},
+		{
+			name: "trusted subnet via flag",
+			args: []string{"-t", "10.0.0.0/8"},
+			env:  FakeEnv{},
+			want: &config.ServerConfig{
+				Address:         "localhost:8080",
+				StoreInterval:   300,
+				FileStoragePath: "store.back",
+				TrustedSubnet:   new("10.0.0.0/8"),
+			},
+		},
+		{
+			name: "trusted subnet via env",
+			args: nil,
+			env:  FakeEnv{"TRUSTED_SUBNET": "192.168.0.0/16"},
+			want: &config.ServerConfig{
+				Address:         "localhost:8080",
+				StoreInterval:   300,
+				FileStoragePath: "store.back",
+				TrustedSubnet:   new("192.168.0.0/16"),
+			},
+		},
+		{
+			name:     "trusted subnet via json",
+			args:     nil,
+			env:      FakeEnv{},
+			jsonBody: `{"trusted_subnet":"172.16.0.0/12"}`,
+			want: &config.ServerConfig{
+				Address:         "localhost:8080",
+				StoreInterval:   300,
+				FileStoragePath: "store.back",
+				TrustedSubnet:   new("172.16.0.0/12"),
+			},
+		},
+		{
+			name:     "flag over json trusted subnet",
+			args:     []string{"-t", "10.1.0.0/16"},
+			env:      FakeEnv{},
+			jsonBody: `{"trusted_subnet":"10.0.0.0/8"}`,
+			want: &config.ServerConfig{
+				Address:         "localhost:8080",
+				StoreInterval:   300,
+				FileStoragePath: "store.back",
+				TrustedSubnet:   new("10.1.0.0/16"),
+			},
+		},
+		{
+			name:     "env over flag trusted subnet",
+			args:     []string{"-t", "10.1.0.0/16"},
+			env:      FakeEnv{"TRUSTED_SUBNET": "192.168.0.0/16"},
+			jsonBody: `{"trusted_subnet":"10.0.0.0/8"}`,
+			want: &config.ServerConfig{
+				Address:         "localhost:8080",
+				StoreInterval:   300,
+				FileStoragePath: "store.back",
+				TrustedSubnet:   new("192.168.0.0/16"),
+			},
+		},
+		{
+			name: "trusted subnet normalized",
+			args: []string{"-t", "192.168.1.5/24"},
+			env:  FakeEnv{},
+			want: &config.ServerConfig{
+				Address:         "localhost:8080",
+				StoreInterval:   300,
+				FileStoragePath: "store.back",
+				TrustedSubnet:   new("192.168.1.0/24"),
+			},
+		},
+		{
+			name:    "invalid trusted subnet flag",
+			args:    []string{"-t", "not-a-cidr"},
+			env:     FakeEnv{},
+			wantErr: `flag -t="not-a-cidr"`,
+		},
+		{
+			name:    "invalid trusted subnet env",
+			args:    nil,
+			env:     FakeEnv{"TRUSTED_SUBNET": "bad"},
+			wantErr: `env TRUSTED_SUBNET="bad"`,
+		},
+		{
+			name:     "invalid trusted subnet json",
+			args:     nil,
+			env:      FakeEnv{},
+			jsonBody: `{"trusted_subnet":"bad"}`,
+			wantErr:  `json config trusted_subnet="bad"`,
+		},
+		{
+			name: "empty TRUSTED_SUBNET env",
+			args: nil,
+			env:  FakeEnv{"TRUSTED_SUBNET": ""},
+			want: &config.ServerConfig{
+				Address:         "localhost:8080",
+				StoreInterval:   300,
+				FileStoragePath: "store.back",
+				TrustedSubnet:   nil,
+			},
 		},
 	}
 

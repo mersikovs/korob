@@ -14,10 +14,13 @@ import (
 	"time"
 
 	"github.com/mersikovs/korob.git/internal/agent"
+	"github.com/mersikovs/korob.git/internal/agent/metric_sender"
 	"github.com/mersikovs/korob.git/internal/agent/transport"
 	"github.com/mersikovs/korob.git/internal/config"
 	"github.com/mersikovs/korob.git/internal/crypt"
 	"github.com/mersikovs/korob.git/internal/logger"
+
+	agentgrpc "github.com/mersikovs/korob.git/internal/agent/grpc_client"
 )
 
 var (
@@ -80,8 +83,10 @@ func run(ctx context.Context) error {
 		logger,
 	)
 
+	realIP := transport.NewRealIPTransport(compression)
+
 	t := &transport.SigningTransport{
-		Base: compression,
+		Base: realIP,
 	}
 
 	if cnf.Key != nil {
@@ -93,7 +98,22 @@ func run(ctx context.Context) error {
 	}
 
 	retryClient := transport.New(client, delays)
-	agent := agent.NewAgent(cnf, retryClient, logger)
+
+	var sender metric_sender.MetricSender
+
+	if cnf.GRPCAddress != nil {
+		grpcCli, grpcErr := agentgrpc.GrpcNew(*cnf.GRPCAddress)
+		if grpcErr != nil {
+			return fmt.Errorf("grpc init error:: %w", grpcErr)
+		}
+		defer grpcCli.Close()
+
+		sender = metric_sender.NewGRPCSender(grpcCli)
+	} else {
+		sender = metric_sender.NewHTTPSender(retryClient, cnf.Address)
+	}
+
+	agent := agent.NewAgent(cnf, sender, logger)
 	done := make(chan struct{})
 	go func() {
 		agent.Run(runCtx)

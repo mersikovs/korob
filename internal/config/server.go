@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"strconv"
@@ -34,6 +35,10 @@ type ServerConfig struct {
 	StoreInterval int `json:"store_interval"`
 	// CryptoKey is the local file path for crypto key.
 	CryptoKey *string `json:"crypto_key"`
+	// TrustedSubnet string subnet of trusted client applications
+	TrustedSubnet *string `json:"trusted_subnet"`
+	// Address is the network address to listen on GRPC
+	GRPCAddress *string `json:"grpc_address"`
 }
 
 type configPathSource struct {
@@ -78,6 +83,14 @@ func ServerParseConfig(fs *flag.FlagSet, args []string, env EnvSource) (*ServerC
 		}
 	}
 
+	if cnf.TrustedSubnet != nil {
+		v, err := parseCIDR(*cnf.TrustedSubnet)
+		if err != nil {
+			return nil, fmt.Errorf("json config trusted_subnet=%q: %w", *cnf.TrustedSubnet, err)
+		}
+		cnf.TrustedSubnet = &v
+	}
+
 	fs.StringVar(&cnf.Address, "a", cnf.Address, "адрес эндпоинта HTTP-сервера")
 	fs.IntVar(&cnf.StoreInterval, "i", cnf.StoreInterval, "интервал времени в секундах, по истечении которого текущие показания сервера сохраняются на диск")
 	fs.StringVar(&cnf.FileStoragePath, "f", cnf.FileStoragePath, "путь до файла, куда сохраняются текущие значения")
@@ -88,6 +101,8 @@ func ServerParseConfig(fs *flag.FlagSet, args []string, env EnvSource) (*ServerC
 	dsn := OptionalSecretFlag(fs, "d", "строка подключения к БД (DSN)")
 	signKey := OptionalSecretFlag(fs, "k", "ключ подписи данных")
 	cryptoKey := OptionalSecretFlag(fs, "crypto-key", "путь к файлу, передайте путь до файла с приватным ключом")
+	trustedSubnet := OptionalSecretFlag(fs, "t", "строковое представление бесклассовой адресации доверенных подсети")
+	grpcAddress := OptionalSecretFlag(fs, "g", "адрес эндпоинта gRPC-сервера")
 
 	// Stubs for -c/-config: the values have already been processed by scanConfigFlag.
 	fs.Func("c", "путь к файлу конфигураци, передайте путь до файла с конфигурацией", func(string) error { return nil })
@@ -102,6 +117,15 @@ func ServerParseConfig(fs *flag.FlagSet, args []string, env EnvSource) (*ServerC
 	applyIfSetPtr(&cnf.DatabaseDSN, dsn.Value)
 	applyIfSetPtr(&cnf.Key, signKey.Value)
 	applyIfSetPtr(&cnf.CryptoKey, cryptoKey.Value)
+	applyIfSetPtr(&cnf.GRPCAddress, grpcAddress.Value)
+
+	if trustedSubnet.Value != nil {
+		v, err := parseCIDR(*trustedSubnet.Value)
+		if err != nil {
+			return nil, fmt.Errorf("flag -t=%q: %w", *trustedSubnet.Value, err)
+		}
+		cnf.TrustedSubnet = &v
+	}
 
 	if addr, err := lookupNonEmptyEnv(env, "ADDRESS"); err != nil {
 		return nil, err
@@ -177,6 +201,32 @@ func ServerParseConfig(fs *flag.FlagSet, args []string, env EnvSource) (*ServerC
 			return nil, err
 		}
 		applyIfSetPtr(&cnf.CryptoKey, cFile)
+	}
+
+	{
+		raw, err := lookupNonEmptyEnv(env, "TRUSTED_SUBNET")
+		if err != nil {
+			if errors.Is(err, ErrEnvEmpty) {
+				cnf.TrustedSubnet = nil
+			} else {
+				return nil, err
+			}
+		}
+		if raw != nil {
+			v, err := parseCIDR(*raw)
+			if err != nil {
+				return nil, fmt.Errorf("env TRUSTED_SUBNET=%q: %w", *raw, err)
+			}
+			cnf.TrustedSubnet = &v
+		}
+	}
+
+	{
+		grpcAddr, err := lookupNonEmptyEnv(env, "GRPC_ADDRESS")
+		if err != nil {
+			return nil, err
+		}
+		applyIfSetPtr(&cnf.GRPCAddress, grpcAddr)
 	}
 
 	if cnf.StoreInterval < 0 {

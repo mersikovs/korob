@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -65,13 +66,18 @@ func lookupConfigEnv(env EnvSource, name string) (path string, set bool, err err
 	return v, true, nil
 }
 
+var ErrEnvEmpty = errors.New("environment variable is set but empty")
+
 func lookupNonEmptyEnv(env EnvSource, key string) (*string, error) {
+	if key == "" {
+		return nil, nil
+	}
 	v, ok := env.LookupEnv(key)
 	if !ok {
 		return nil, nil
 	}
 	if v == "" {
-		return nil, fmt.Errorf("env %s is set but empty", key)
+		return nil, fmt.Errorf("%s: %w", key, ErrEnvEmpty)
 	}
 	return &v, nil
 }
@@ -111,4 +117,12 @@ func getPositiveIntEnv(key, value string) (int, error) {
 		return v, fmt.Errorf("env %s: must be a positive integer, got %d", key, v)
 	}
 	return v, nil
+}
+
+func parseCIDR(s string) (string, error) {
+	_, ipnet, err := net.ParseCIDR(s)
+	if err != nil {
+		return "", err
+	}
+	return ipnet.String(), nil
 }

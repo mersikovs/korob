@@ -114,7 +114,7 @@ func TestAgentParseConfig(t *testing.T) {
 				Key:            nil,
 				RateLimit:      1,
 			},
-			wantErr: "env ADDRESS is set but empty",
+			wantErr: "ADDRESS: environment variable is set but empty",
 		},
 		{
 			name: "mixied env and flags values",
@@ -390,7 +390,7 @@ func TestAgentParseConfig(t *testing.T) {
 			name:    "empty CRYPTO_KEY env",
 			args:    nil,
 			env:     FakeEnv{"CRYPTO_KEY": ""},
-			wantErr: "env CRYPTO_KEY is set but empty",
+			wantErr: "CRYPTO_KEY: environment variable is set but empty",
 		},
 		{
 			name:    "invalid REPORT_INTERVAL env",
@@ -432,13 +432,13 @@ func TestAgentParseConfig(t *testing.T) {
 			name:    "empty ADDRESS env",
 			args:    nil,
 			env:     FakeEnv{"ADDRESS": ""},
-			wantErr: "env ADDRESS is set but empty",
+			wantErr: "ADDRESS: environment variable is set but empty",
 		},
 		{
 			name:    "empty KEY env",
 			args:    nil,
 			env:     FakeEnv{"KEY": ""},
-			wantErr: "env KEY is set but empty",
+			wantErr: "KEY: environment variable is set but empty",
 		},
 		{
 			name:     "negative report interval via JSON",

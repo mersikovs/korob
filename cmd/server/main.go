@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,7 +24,11 @@ import (
 	"github.com/mersikovs/korob.git/internal/logger"
 	"github.com/mersikovs/korob.git/internal/repository"
 	"github.com/mersikovs/korob.git/internal/router"
+	"github.com/mersikovs/korob.git/internal/server/grpcserver"
 	"github.com/mersikovs/korob.git/internal/service"
+	"google.golang.org/grpc"
+
+	pb "github.com/mersikovs/korob.git/internal/proto"
 )
 
 var (
@@ -75,6 +80,15 @@ func run(ctx context.Context) error {
 		privateKey = &pk
 	}
 
+	var trustedSubnet *net.IPNet
+	if cnf.TrustedSubnet != nil {
+		_, trustedSubnet, err = net.ParseCIDR(*cnf.TrustedSubnet)
+		if err != nil {
+			return fmt.Errorf("parse trusted subnet: %w", err)
+		}
+
+	}
+
 	storage, err := repository.NewStorage(appCtx, cnf, appLog)
 	if err != nil {
 		return fmt.Errorf("failed to initialize storage: %w", err)
@@ -109,8 +123,6 @@ func run(ctx context.Context) error {
 			)
 			dispatcher.Register(remoteObs)
 		}
-
-		dispatcher.Start()
 	}
 
 	cacher := cache.NewNoopCache()
@@ -120,45 +132,86 @@ func run(ctx context.Context) error {
 	}
 
 	service := service.NewMetricService(storage, cacher, appLog)
-	router := router.NewRouter(service, dispatcher, appLog, cnf.Key, privateKey)
+	router := router.NewRouter(service, dispatcher, appLog, cnf.Key, privateKey, trustedSubnet)
 
-	srv := &http.Server{
-		Addr:    cnf.Address,
-		Handler: router,
+	var lc net.ListenConfig
+	httpLn, httpLnError := lc.Listen(appCtx, "tcp", cnf.Address)
+	if httpLnError != nil {
+		return fmt.Errorf("http listen: %w", httpLnError)
 	}
+	srv := &http.Server{Handler: router}
 
-	cleanupStorage = false
-
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
 	go func() {
-		if serverErr := srv.ListenAndServe(); serverErr != nil && !errors.Is(serverErr, http.ErrServerClosed) {
+		if serverErr := srv.Serve(httpLn); serverErr != nil && !errors.Is(serverErr, http.ErrServerClosed) {
 			errCh <- serverErr
 		}
 	}()
 
+	var grpcServer *grpc.Server
+	if cnf.GRPCAddress != nil {
+		var opts []grpc.ServerOption
+		if trustedSubnet != nil {
+			opts = append(opts, grpc.UnaryInterceptor(grpcserver.NewIPInterceptor(trustedSubnet)))
+		}
+
+		lis, err := lc.Listen(appCtx, "tcp", *cnf.GRPCAddress)
+		if err != nil {
+			if closeErr := httpLn.Close(); closeErr != nil {
+				appLog.Info("failed to close http listener after grpc bind failure", "error", closeErr)
+			}
+			return fmt.Errorf("grpc listen: %w", err)
+		}
+		grpcServer = grpc.NewServer(opts...)
+		pb.RegisterMetricsServer(grpcServer, grpcserver.GrpcNew(service, appLog))
+		go func() {
+			if err := grpcServer.Serve(lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+				errCh <- fmt.Errorf("grpc server: %w", err)
+			}
+		}()
+	}
+
+	cleanupStorage = false
+
+	if dispatcher != nil {
+		dispatcher.Start()
+	}
+
+	var errs []error
 	var serverErr error
 	select {
 	case <-appCtx.Done():
 		appLog.Info("Graceful shutdown...")
 	case serverErr = <-errCh:
 		appLog.Info("Server error detected, initiating shutdown", "error", serverErr)
+		errs = append(errs, serverErr)
 	}
 
-	httpShutdownCtx, httpCancel := context.WithTimeout(context.Background(), 30*time.Second)
-	shutdownErr := srv.Shutdown(httpShutdownCtx)
-	httpCancel()
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer shutdownCancel()
+	shutdownErr := srv.Shutdown(shutdownCtx)
+
 	if shutdownErr != nil {
 		appLog.Info("Graceful shutdown of HTTP server failed", "error", shutdownErr)
+		errs = append(errs, shutdownErr)
 	} else {
 		appLog.Info("HTTP server shut down successfully")
 	}
 
-	var errs []error
-	if serverErr != nil {
-		errs = append(errs, serverErr)
-	}
-	if shutdownErr != nil {
-		errs = append(errs, shutdownErr)
+	if grpcServer != nil {
+		done := make(chan struct{})
+		go func() {
+			grpcServer.GracefulStop()
+			close(done)
+		}()
+		select {
+		case <-done:
+			appLog.Info("gRPC server shut down successfully")
+		case <-shutdownCtx.Done():
+			grpcServer.Stop()
+			appLog.Info("gRPC server forced to stop by timeout")
+			errs = append(errs, shutdownCtx.Err())
+		}
 	}
 
 	if dispatcher != nil {
