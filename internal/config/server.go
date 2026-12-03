@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"strconv"
@@ -205,7 +206,11 @@ func ServerParseConfig(fs *flag.FlagSet, args []string, env EnvSource) (*ServerC
 	{
 		raw, err := lookupNonEmptyEnv(env, "TRUSTED_SUBNET")
 		if err != nil {
-			return nil, err
+			if errors.Is(err, ErrEnvEmpty) {
+				cnf.TrustedSubnet = nil
+			} else {
+				return nil, err
+			}
 		}
 		if raw != nil {
 			v, err := parseCIDR(*raw)

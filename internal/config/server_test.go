@@ -149,25 +149,25 @@ func TestServerParseConfig(t *testing.T) {
 			name:    "empty ADDRESS env",
 			args:    nil,
 			env:     FakeEnv{"ADDRESS": ""},
-			wantErr: "env ADDRESS is set but empty",
+			wantErr: "ADDRESS: environment variable is set but empty",
 		},
 		{
 			name:    "empty FILE_STORAGE_PATH env",
 			args:    nil,
 			env:     FakeEnv{"FILE_STORAGE_PATH": ""},
-			wantErr: "env FILE_STORAGE_PATH is set but empty",
+			wantErr: "FILE_STORAGE_PATH: environment variable is set but empty",
 		},
 		{
 			name:    "empty AUDIT_FILE env",
 			args:    nil,
 			env:     FakeEnv{"AUDIT_FILE": ""},
-			wantErr: "env AUDIT_FILE is set but empty",
+			wantErr: "AUDIT_FILE: environment variable is set but empty",
 		},
 		{
 			name:    "empty DATABASE_DSN env",
 			args:    nil,
 			env:     FakeEnv{"DATABASE_DSN": ""},
-			wantErr: "env DATABASE_DSN is set but empty",
+			wantErr: "DATABASE_DSN: environment variable is set but empty",
 		},
 		{
 			name:     "invalid JSON",
@@ -447,19 +447,19 @@ func TestServerParseConfig(t *testing.T) {
 			name:    "empty KEY env",
 			args:    nil,
 			env:     FakeEnv{"KEY": ""},
-			wantErr: "env KEY is set but empty",
+			wantErr: "KEY: environment variable is set but empty",
 		},
 		{
 			name:    "empty CRYPTO_KEY env",
 			args:    nil,
 			env:     FakeEnv{"CRYPTO_KEY": ""},
-			wantErr: "env CRYPTO_KEY is set but empty",
+			wantErr: "CRYPTO_KEY: environment variable is set but empty",
 		},
 		{
 			name:    "empty AUDIT_URL env",
 			args:    nil,
 			env:     FakeEnv{"AUDIT_URL": ""},
-			wantErr: "env AUDIT_URL is set but empty",
+			wantErr: "AUDIT_URL: environment variable is set but empty",
 		},
 		{
 			name: "trusted subnet via flag",
@@ -550,10 +550,15 @@ func TestServerParseConfig(t *testing.T) {
 			wantErr:  `json config trusted_subnet="bad"`,
 		},
 		{
-			name:    "empty TRUSTED_SUBNET env",
-			args:    nil,
-			env:     FakeEnv{"TRUSTED_SUBNET": ""},
-			wantErr: "env TRUSTED_SUBNET is set but empty",
+			name: "empty TRUSTED_SUBNET env",
+			args: nil,
+			env:  FakeEnv{"TRUSTED_SUBNET": ""},
+			want: &config.ServerConfig{
+				Address:         "localhost:8080",
+				StoreInterval:   300,
+				FileStoragePath: "store.back",
+				TrustedSubnet:   nil,
+			},
 		},
 	}
 

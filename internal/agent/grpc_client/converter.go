@@ -17,7 +17,7 @@ func ConvertToProto(metrics map[string]models.Metrics) []*pb.Metric {
 		case "gauge":
 			pMetric.Type = pb.Metric_GAUGE
 			if m.Value != nil {
-				pMetric.Value = *m.Value
+				pMetric.Value = m.Value
 			}
 		case "counter":
 			pMetric.Type = pb.Metric_COUNTER

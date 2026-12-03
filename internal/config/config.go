@@ -66,13 +66,18 @@ func lookupConfigEnv(env EnvSource, name string) (path string, set bool, err err
 	return v, true, nil
 }
 
+var ErrEnvEmpty = errors.New("environment variable is set but empty")
+
 func lookupNonEmptyEnv(env EnvSource, key string) (*string, error) {
+	if key == "" {
+		return nil, nil
+	}
 	v, ok := env.LookupEnv(key)
 	if !ok {
 		return nil, nil
 	}
 	if v == "" {
-		return nil, fmt.Errorf("env %s is set but empty", key)
+		return nil, fmt.Errorf("%s: %w", key, ErrEnvEmpty)
 	}
 	return &v, nil
 }

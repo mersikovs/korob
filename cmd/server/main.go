@@ -123,8 +123,6 @@ func run(ctx context.Context) error {
 			)
 			dispatcher.Register(remoteObs)
 		}
-
-		dispatcher.Start()
 	}
 
 	cacher := cache.NewNoopCache()
@@ -136,16 +134,16 @@ func run(ctx context.Context) error {
 	service := service.NewMetricService(storage, cacher, appLog)
 	router := router.NewRouter(service, dispatcher, appLog, cnf.Key, privateKey, trustedSubnet)
 
-	srv := &http.Server{
-		Addr:    cnf.Address,
-		Handler: router,
+	var lc net.ListenConfig
+	httpLn, httpLnError := lc.Listen(appCtx, "tcp", cnf.Address)
+	if httpLnError != nil {
+		return fmt.Errorf("http listen: %w", httpLnError)
 	}
-
-	cleanupStorage = false
+	srv := &http.Server{Handler: router}
 
 	errCh := make(chan error, 2)
 	go func() {
-		if serverErr := srv.ListenAndServe(); serverErr != nil && !errors.Is(serverErr, http.ErrServerClosed) {
+		if serverErr := srv.Serve(httpLn); serverErr != nil && !errors.Is(serverErr, http.ErrServerClosed) {
 			errCh <- serverErr
 		}
 	}()
@@ -157,9 +155,11 @@ func run(ctx context.Context) error {
 			opts = append(opts, grpc.UnaryInterceptor(grpcserver.NewIPInterceptor(trustedSubnet)))
 		}
 
-		var lc net.ListenConfig
 		lis, err := lc.Listen(appCtx, "tcp", *cnf.GRPCAddress)
 		if err != nil {
+			if closeErr := httpLn.Close(); closeErr != nil {
+				appLog.Info("failed to close http listener after grpc bind failure", "error", closeErr)
+			}
 			return fmt.Errorf("grpc listen: %w", err)
 		}
 		grpcServer = grpc.NewServer(opts...)
@@ -169,6 +169,12 @@ func run(ctx context.Context) error {
 				errCh <- fmt.Errorf("grpc server: %w", err)
 			}
 		}()
+	}
+
+	cleanupStorage = false
+
+	if dispatcher != nil {
+		dispatcher.Start()
 	}
 
 	var errs []error

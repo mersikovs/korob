@@ -29,11 +29,11 @@ func NewHTTPSender(client Sender, address string) *HTTPSender {
 }
 
 func (s *HTTPSender) Send(ctx context.Context, metrics map[string]models.Metrics) error {
-	return PostMetricsBatch(s.client, s.baseURL, metrics)
+	return PostMetricsBatch(ctx, s.client, s.baseURL, metrics)
 }
 
 // PostMetricsBatch serializes a map of metrics into a JSON array and sends it
-func PostMetricsBatch(sender Sender, baseURL string, metrics map[string]models.Metrics) error {
+func PostMetricsBatch(sendCtx context.Context, sender Sender, baseURL string, metrics map[string]models.Metrics) error {
 	metricsSlice := make([]models.Metrics, 0)
 	for _, v := range metrics {
 		metricsSlice = append(metricsSlice, v)
@@ -46,7 +46,7 @@ func PostMetricsBatch(sender Sender, baseURL string, metrics map[string]models.M
 
 	buf := bytes.NewBuffer(jsonData)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(sendCtx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "POST", baseURL, buf)
 	if err != nil {
